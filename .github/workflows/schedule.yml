@@ -1,0 +1,56 @@
+name: update-schedule
+
+on:
+  schedule:
+    - cron: "30 21 * * *"   # UTC 21:30 = 北京时间 次日 05:30, 想改时间就改这里 (注意是 UTC)
+  workflow_dispatch:        # 允许在 Actions 页面手动点"Run workflow"测试
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          playwright install --with-deps chromium
+
+      - name: Crawl schedule and build .ics
+        env:
+          CAS_USER: ${{ secrets.CAS_USER }}
+          CAS_PASS: ${{ secrets.CAS_PASS }}
+          LOGIN_URL: ${{ secrets.LOGIN_URL }}
+          OUTPUT_FILE: site/${{ secrets.ICS_TOKEN }}.ics
+        run: |
+          mkdir -p site
+          python schedule_to_ics.py
+          # 首页放空白, 不暴露文件名
+          echo "ok" > site/index.html
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - id: deployment
+        uses: actions/deploy-pages@v4
